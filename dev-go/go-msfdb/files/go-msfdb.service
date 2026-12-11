@@ -1,0 +1,20 @@
+[Unit]
+Description=go-msfdb API server
+Documentation=https://github.com/vulsio/go-msfdb
+After=network.target
+
+[Service]
+Type=simple
+User=vuls
+Group=vuls
+WorkingDirectory=/var/lib/vuls/go-msfdb
+ExecStart=/usr/bin/go-msfdb server --dbtype sqlite3 --dbpath /var/lib/vuls/go-msfdb/go-msfdb.sqlite3
+Restart=on-failure
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/vuls/go-msfdb
+
+[Install]
+WantedBy=multi-user.target
