@@ -1,0 +1,79 @@
+name: Docker ebuild QA
+
+on:
+  pull_request:
+    paths:
+      - "**/*.ebuild"
+      - "**/Manifest"
+      - ".github/**"
+      - "metadata/**"
+      - "profiles/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ebuildtester-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ebuildtester:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - name: Check out overlay
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Determine package atoms
+        id: targets
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+            python .github/scripts/test-ebuilds.py --all
+          else
+            python .github/scripts/test-ebuilds.py --base "${BASE_SHA}"
+          fi
+
+      - name: Set up Python
+        if: steps.targets.outputs.atoms != ''
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+
+      - name: Install ebuildtester
+        if: steps.targets.outputs.atoms != ''
+        run: python -m pip install --disable-pip-version-check ebuildtester==48
+
+      - name: Check Docker
+        if: steps.targets.outputs.atoms != ''
+        run: docker info
+
+      - name: Check out Gentoo Portage
+        if: steps.targets.outputs.atoms != ''
+        run: git clone --depth 1 https://github.com/gentoo/gentoo.git "${RUNNER_TEMP}/gentoo-portage"
+
+      - name: Build changed ebuilds in clean stage3 containers
+        if: steps.targets.outputs.atoms != ''
+        env:
+          ATOMS: ${{ steps.targets.outputs.atoms }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+            python .github/scripts/test-ebuilds.py \
+              --all --run \
+              --portage-dir "${RUNNER_TEMP}/gentoo-portage" \
+              --atoms "${ATOMS}"
+          else
+            python .github/scripts/test-ebuilds.py \
+              --base "${BASE_SHA}" --run \
+              --portage-dir "${RUNNER_TEMP}/gentoo-portage" \
+              --atoms "${ATOMS}"
+          fi

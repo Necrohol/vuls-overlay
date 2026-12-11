@@ -1,0 +1,81 @@
+name: Prepare Vuls upstream bump candidates
+
+on:
+  schedule:
+    - cron: "31 7 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: vuls-upstream-bumps
+  cancel-in-progress: false
+
+jobs:
+  prepare-candidates:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - name: Check out default branch
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version: "1.25.x"
+
+      - name: Check upstream releases and prepare candidate ebuilds
+        id: update
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python .github/scripts/update-upstream-releases.py
+
+      - name: Set up ebuildtester
+        if: contains(steps.update.outputs.atoms, '/')
+        run: python -m pip install --disable-pip-version-check ebuildtester==48
+
+      - name: Check Docker
+        if: contains(steps.update.outputs.atoms, '/')
+        run: docker info
+
+      - name: Check out Gentoo Portage
+        if: contains(steps.update.outputs.atoms, '/')
+        run: git clone --depth 1 https://github.com/gentoo/gentoo.git "${RUNNER_TEMP}/gentoo-portage"
+
+      - name: QA candidate ebuilds in clean stage3 containers
+        id: candidate-qa
+        if: contains(steps.update.outputs.atoms, '/')
+        continue-on-error: true
+        env:
+          ATOMS: ${{ steps.update.outputs.atoms }}
+        run: |
+          python .github/scripts/test-ebuilds.py \
+            --worktree --run \
+            --portage-dir "${RUNNER_TEMP}/gentoo-portage" \
+            --atoms "${ATOMS}"
+
+      - name: Open or update the review pull request
+        if: steps.update.outputs.changed == 'true'
+        uses: peter-evans/create-pull-request@v7
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          branch: automation/upstream-release-candidates
+          delete-branch: false
+          commit-message: "Prepare Vuls upstream release candidates"
+          title: "Review Vuls upstream release candidates"
+          body: |
+            This pull request tracks newly published Vuls ecosystem releases.
+
+            Go-module ebuild candidates are generated with updated `EGO_SUM` and `Manifest` entries. Other package releases are recorded for manual dependency review.
+
+            Docker ebuildtester result: `${{ steps.candidate-qa.outcome || 'not required' }}`
