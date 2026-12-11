@@ -2511,7 +2511,7 @@ RESTRICT="mirror"
 SLOT=0
 
 DEPEND="
-	>=dev-lang/go-1.12"
+	>=dev-lang/go-1.18"
 
 RDEPEND="
 	dev-go/go-cve-dictionary[policykit=]
